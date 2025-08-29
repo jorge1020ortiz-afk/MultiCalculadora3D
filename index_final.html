@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>MultiCalc 3D JML</title>
+  <!-- Plotly 3D (correcto) -->
+  <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+  <!-- Tailwind (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- math.js para evaluar expresiones con pi -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+</head>
+
+<body class="bg-white text-black transition-colors duration-500" id="body">
+  <div class="flex p-6 space-x-6">
+    <!-- Historial -->
+    <div class="w-1/4">
+      <div id="history" class="p-4 rounded-2xl shadow bg-gray-100 h-80 overflow-y-auto text-black">
+        <h2 class="font-bold mb-2">Historial</h2>
+      </div>
+    </div>
+
+    <!-- Conversor -->
+    <div class="flex-1">
+      <div class="p-6 rounded-2xl shadow bg-white text-black">
+        <h1 class="text-2xl font-bold text-center mb-1">MultiCalc 3D JML</h1>
+        <p class="text-center mb-4">Conversor de Coordenadas</p>
+
+        <!-- Controles superiores -->
+        <div class="flex justify-end space-x-2 mb-4">
+          <!-- Limpia inputs + resultado + gráfica -->
+          <button onclick="clearInputs()" class="px-2 py-1 text-sm bg-red-500 text-white rounded-lg shadow" title="Limpiar entradas y gráfica">🧹</button>
+          <!-- Limpia historial -->
+          <button onclick="clearHistory()" class="px-2 py-1 text-sm bg-gray-500 text-white rounded-lg shadow" title="Limpiar historial">🗑️</button>
+          <!-- Modo oscuro (sólo el fondo) -->
+          <button onclick="toggleTheme()" class="px-2 py-1 text-sm bg-yellow-500 text-white rounded-lg shadow" title="Cambiar tema fondo">🌙/☀️</button>
+        </div>
+
+        <!-- Entradas -->
+        <div class="flex items-center space-x-2 mb-4">
+          <label class="whitespace-nowrap">Entrada:</label>
+          <select id="inputType" class="border p-2 rounded">
+            <option value="rectangular">Rectangular (x, y, z)</option>
+            <option value="cilindrico">Cilíndrico (r, θ, z)</option>
+            <option value="esferico">Esférico (ρ, θ, φ)</option>
+          </select>
+        </div>
+
+        <div class="flex space-x-2 mb-4">
+          <input id="val1" type="text" placeholder="x / r / ρ" class="border p-2 rounded flex-1" title="Primera coordenada. Acepta números y pi (ej: pi/2, 2*pi)">
+          <input id="val2" type="text" placeholder="y / θ / θ (rad)" class="border p-2 rounded flex-1" title="Segunda coordenada. θ en radianes (usa pi)">
+          <input id="val3" type="text" placeholder="z / z / φ (rad)" class="border p-2 rounded flex-1" title="Tercera coordenada. φ en radianes (usa pi)">
+        </div>
+
+        <!-- Botones -->
+        <div class="flex space-x-2 mb-4">
+          <button onclick="convertTo('rectangular')" class="flex-1 bg-blue-500 text-white py-2 rounded-lg">A Rectangular</button>
+          <button onclick="convertTo('cilindrico')" class="flex-1 bg-green-500 text-white py-2 rounded-lg">A Cilíndrico</button>
+          <button onclick="convertTo('esferico')" class="flex-1 bg-purple-500 text-white py-2 rounded-lg">A Esférico</button>
+        </div>
+
+        <!-- Resultado -->
+        <div id="result" class="p-2 rounded bg-gray-100 mb-4 text-black">Aquí aparecerá el resultado.</div>
+
+        <!-- Gráfica -->
+        <div id="graph" class="h-96"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const body = document.getElementById("body");
+  let darkMode = false;
+
+  // Cambia SOLO el fondo (los recuadros quedan claros con texto negro)
+  function toggleTheme() {
+    darkMode = !darkMode;
+    if (darkMode) {
+      body.classList.remove("bg-white");
+      body.classList.add("bg-gray-900");
+    } else {
+      body.classList.remove("bg-gray-900");
+      body.classList.add("bg-white");
+    }
+  }
+
+  function clearInputs() {
+    ["val1","val2","val3"].forEach(id => document.getElementById(id).value = "");
+    document.getElementById("result").innerText = "Aquí aparecerá el resultado.";
+    Plotly.purge("graph");
+  }
+
+  function clearHistory() {
+    document.getElementById("history").innerHTML = "<h2 class='font-bold mb-2'>Historial</h2>";
+  }
+
+  // Valida y evalúa expresiones: solo números, pi y operadores + - * / ^ ( )
+  function evaluateInput(value) {
+    const v = (value ?? "").trim();
+    if (v === "") return NaN;
+
+    // Solo permite dígitos, punto, espacios, pi/PI, + - * / ^ y paréntesis
+    const allowed = /^[0-9.\s+\-*/^()piPI]+$/;
+    if (!allowed.test(v)) {
+      throw new Error("Solo se permiten números, 'pi' y operadores (+ - * / ^ ( )).");
+    }
+
+    // Evalúa usando pi = Math.PI
+    try {
+      const out = math.evaluate(v.toLowerCase(), { pi: Math.PI });
+      if (!isFinite(out)) throw new Error("Expresión no finita.");
+      return out;
+    } catch (e) {
+      throw new Error("Expresión inválida.");
+    }
+  }
+
+  function convertTo(to) {
+    const resultDiv = document.getElementById("result");
+    const inputType = document.getElementById("inputType").value;
+
+    // Evita convertir al mismo sistema
+    if (to === inputType) {
+      resultDiv.innerText = "⚠️ La conversión al mismo sistema no tiene sentido.";
+      return;
+    }
+
+    let v1, v2, v3;
+    try {
+      v1 = evaluateInput(document.getElementById("val1").value);
+      v2 = evaluateInput(document.getElementById("val2").value);
+      v3 = evaluateInput(document.getElementById("val3").value);
+      if ([v1, v2, v3].some(n => isNaN(n))) {
+        throw new Error("Todos los campos deben tener valores válidos.");
+      }
+    } catch (err) {
+      resultDiv.innerText = "❌ Error: " + err.message;
+      return;
+    }
+
+    // Convertir a cartesiano base
+    let x, y, z;
+    if (inputType === "rectangular") {
+      x = v1; y = v2; z = v3;
+    } else if (inputType === "cilindrico") {
+      // θ en radianes
+      x = v1 * Math.cos(v2);
+      y = v1 * Math.sin(v2);
+      z = v3;
+    } else { // esférico
+      // ρ, θ, φ (θ y φ en radianes)
+      x = v1 * Math.sin(v3) * Math.cos(v2);
+      y = v1 * Math.sin(v3) * Math.sin(v2);
+      z = v1 * Math.cos(v3);
+    }
+
+    let text = "";
+    if (to === "rectangular") {
+      text = `Rectangular → x=${x.toFixed(3)}, y=${y.toFixed(3)}, z=${z.toFixed(3)}`;
+      plotPoint(x, y, z, "rectangular", { x, y, z });
+    } else if (to === "cilindrico") {
+      const r = Math.hypot(x, y);
+      const theta = Math.atan2(y, x); // rad
+      text = `Cilíndrico → r=${r.toFixed(3)}, θ=${(theta*180/Math.PI).toFixed(3)}°, z=${z.toFixed(3)}`;
+      plotPoint(x, y, z, "cylindrical", { r, theta, z });
+    } else { // esférico
+      const rho = Math.hypot(x, y, z);
+      const theta = Math.atan2(y, x); // rad
+      const phi = Math.acos(z / rho); // rad
+      text = `Esférico → ρ=${rho.toFixed(3)}, θ=${(theta*180/Math.PI).toFixed(3)}°, φ=${(phi*180/Math.PI).toFixed(3)}°`;
+      plotPoint(x, y, z, "spherical", { rho, theta, phi });
+    }
+
+    resultDiv.innerText = text;
+    document.getElementById("history").innerHTML += `<div>${text}</div>`;
+  }
+
+  function plotPoint(x, y, z, system, coords) {
+    // Hover según el sistema objetivo
+    let hoverText = "";
+    if (system === "rectangular") {
+      hoverText = `x=${coords.x.toFixed(3)}, y=${coords.y.toFixed(3)}, z=${coords.z.toFixed(3)}`;
+    } else if (system === "cylindrical") {
+      hoverText = `r=${coords.r.toFixed(3)}, θ=${(coords.theta*180/Math.PI).toFixed(3)}°, z=${coords.z.toFixed(3)}`;
+    } else {
+      hoverText = `ρ=${coords.rho.toFixed(3)}, θ=${(coords.theta*180/Math.PI).toFixed(3)}°, φ=${(coords.phi*180/Math.PI).toFixed(3)}°`;
+    }
+
+    const punto = {
+      x: [x], y: [y], z: [z],
+      mode: 'markers',
+      type: 'scatter3d',
+      marker: { size: 6, color: 'red' },
+      text: [hoverText],
+      hoverinfo: 'text'
+    };
+
+    const layout = {
+      scene: {
+        xaxis: { title: 'X' },
+        yaxis: { title: 'Y' },
+        zaxis: { title: 'Z' }
+      },
+      margin: { l: 0, r: 0, b: 0, t: 0 }
+    };
+
+    Plotly.newPlot('graph', [punto], layout);
+  }
+</script>
+</body>
+</html>
